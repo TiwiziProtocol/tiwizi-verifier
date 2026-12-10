@@ -1,0 +1,7 @@
+# Local-only tooling image for running the browser acceptance suite without a Linux host.
+# CI does not use this: it installs Chromium on the runner and uses a network namespace.
+FROM node:24-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 openssl ca-certificates \
+ && npx -y playwright@1.65.2 install --with-deps chromium \
+ && rm -rf /var/lib/apt/lists/*
+ENV PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright

@@ -1,0 +1,17 @@
+{
+  "source": {
+    "repository": "TiwiziProtocol/tiwizi-server",
+    "commit": "2af19a76b24e0d5b1e17c0b90374b81cc9a36b3a",
+    "tree": "b41be33a8d9b53fbc188f60bfedfa91933a28d01",
+    "modified": false
+  },
+  "kind": "source-snapshot",
+  "build": "git archive --format=tar 2af19a76b24e0d5b1e17c0b90374b81cc9a36b3a",
+  "artifacts": [
+    {
+      "file": "tiwizi-server-2af19a76b24e.tar",
+      "sha256": "02937d97a4746b1d2433464f4899c2b897be3e05674fd03b5d9c8dc6360f3713",
+      "integrity": "sha512-0ddViTNGl/CK17kXjul3nSoywx+SvothVraVkoktA7s4QNm/WVvlv5QOj5j4tdCnMhsm6n1or5CQYpuoqOLhiw=="
+    }
+  ]
+}

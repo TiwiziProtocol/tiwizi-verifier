@@ -1,0 +1,91 @@
+name: Web verifier checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  web-verifier:
+    # Install, typecheck, lint, unit tests, production build, bundle secret scan, hardening regression,
+    # dependency audit, then REAL-browser acceptance against real processes (HTTPS issuer fixture,
+    # verifier API from the verified tiwizi-server snapshot, web verifier) in an isolated namespace.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TIWIZI_TEST_NAMESPACE: tiwizi-web-e2e
+    steps:
+      - name: Check out (git only; the organisation allows no third-party actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Node.js 24 (pinned, checksum-verified)
+        run: bash .github/ci/tools.sh node
+      - name: Verified tiwizi-server snapshot (digest + git tree), installed and built
+        run: bash scripts/prepare-server.sh
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Unit tests (70)
+        run: npm run test:unit
+      - name: Production build with canary secrets present
+        run: npm run build
+        env:
+          TIWIZI_VERIFIER_API_TOKEN: canary-token-must-not-reach-the-browser-0123
+          TIWIZI_WEB_ACCESS_SHA256: cafecafecafecafecafecafecafecafecafecafecafecafecafecafecafecafe
+      - name: Server-side secrets are absent from every browser-served file
+        run: npm run check:bundles
+        env:
+          TIWIZI_VERIFIER_API_TOKEN: canary-token-must-not-reach-the-browser-0123
+          TIWIZI_WEB_ACCESS_SHA256: cafecafecafecafecafecafecafecafecafecafecafecafecafecafecafecafe
+      - name: Hardening regression against the production build (5)
+        run: npm run test:hardening
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npx playwright install --with-deps chromium
+      - name: Browser acceptance (61; real browser, real processes, isolated namespace)
+        run: |
+          bash scripts/setup-test-network.sh create
+          trap 'bash scripts/setup-test-network.sh destroy || true' EXIT
+          sudo ip netns exec "$TIWIZI_TEST_NAMESPACE" env PATH="$PATH" HOME="$HOME" \
+            PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" \
+            E2E_SCREENSHOT_DIR="$RUNNER_TEMP/web-verifier-screenshots" \
+            bash e2e/run-acceptance.sh
+      - name: Repository Markdown internal links
+        run: node scripts/check-markdown-links.mjs
+  web-verifier-deployment:
+    # Pinned web image build, image hygiene, and the full tiwizi-server Compose quickstart (from the
+    # verified snapshot) with the web verifier profile: 31 checks (the 24 reference checks + 7 web).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out (git only; the organisation allows no third-party actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Verified tiwizi-server snapshot
+        run: node scripts/extract-snapshot.mjs tiwizi-server "$RUNNER_TEMP/tiwizi-server"
+      - run: docker build -t tiwizi-web-verifier:0.1.0-synthetic .
+      - run: bash scripts/image-check.sh tiwizi-web-verifier:0.1.0-synthetic
+      - run: WEB=1 bash "$RUNNER_TEMP/tiwizi-server/deploy/quickstart.sh"
+        env:
+          TIWIZI_WEB_VERIFIER_CONTEXT: ${{ github.workspace }}
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (git only; the organisation allows no third-party actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: gitleaks 8.24.3 (pinned, checksum-verified)
+        run: bash .github/ci/tools.sh gitleaks
+      - name: Secret scan of the full history
+        run: gitleaks git --redact --exit-code 1
